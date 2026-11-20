@@ -54,6 +54,17 @@ function paceColor(delta) {
   if (!finite(delta)) return COLORS.muted;
   return Math.round(delta) >= 20 ? COLORS.red : Math.round(delta) >= 1 ? COLORS.yellow : COLORS.green;
 }
+function paceLabel(delta) {
+  if (!finite(delta)) return "判定不可";
+  const n = Math.round(delta);
+  return n === 0 ? "適正ペース" : `${n > 0 ? "使いすぎ" : "少なめ"} ${paceText(delta)}pt`;
+}
+function paceStatus(item, window = item.primary) {
+  if (item.previous) return {text: "前回値・判定保留", color: COLORS.muted};
+  const delta = window?.delta;
+  const label = window ? window.label === "7d" ? "週" : "5h" : "";
+  return {text: `${label} ${paceLabel(delta)}`.trim(), color: paceColor(delta)};
+}
 function remaining(reset, now) {
   if (!finite(reset)) return "--";
   if (reset <= now) return "更新待ち";
@@ -125,7 +136,8 @@ function widgetSize(family) {
     family === "large" || family === "extraLarge" ? wide + 16 : small);
 }
 function summary(provider, now, offline) {
-  const windows = availableWindows(provider, now);
+  const windows = availableWindows(provider, now).map(item => ({...item,
+    delta: deltaFor(item.raw, item.seconds, now)}));
   const primary = windows.find(item => item.label === "7d") || windows[0];
   const pct = primary ? primary.raw.pct : null;
   return {provider, primary, windows, pct,
@@ -232,13 +244,15 @@ function smallCard(ctx, rect, item) {
   card(ctx, x, y, width, height, item);
   const iconSize = 22, bodyX = x + 36, bodyWidth = width - 44;
   logo(ctx, item.provider, x + 8, y + (height - iconSize) / 2, iconSize);
-  drawText(ctx, item.provider.name === "Antigravity" ? "AGY" : item.provider.name, bodyX, y + 8,
+  drawText(ctx, item.provider.name === "Antigravity" ? "AGY" : item.provider.name, bodyX, y + 5,
     bodyWidth - 29, 14, 9.5, COLORS.text, true);
-  drawText(ctx, finite(item.pct) ? `${Math.round(item.pct)}%` : "--%", bodyX + bodyWidth - 30, y + 7, 30, 16, 11, COLORS.text, true, "right");
+  drawText(ctx, finite(item.pct) ? `${Math.round(item.pct)}%` : "--%", bodyX + bodyWidth - 30, y + 4, 30, 16, 11, COLORS.text, true, "right");
   statusDot(ctx, item, bodyX - 5, y + 12);
-  track(ctx, bodyX, y + 27, bodyWidth, 3.5, item);
-  drawText(ctx, item.previous ? "前回値" : item.primary ? item.primary.label === "7d" ? "週" : "5h" : "未取得", bodyX, y + 35, 23, 11, 6.5, COLORS.muted);
-  drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "取得できません", bodyX + 22, y + 34, bodyWidth - 22, 12, 8, COLORS.muted, false, "right");
+  track(ctx, bodyX, y + 22, bodyWidth, 3.5, item);
+  drawText(ctx, item.previous ? "前回値" : item.primary ? item.primary.label === "7d" ? "週" : "5h" : "未取得", bodyX, y + 28, 23, 9, 6.5, COLORS.muted);
+  drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "取得できません", bodyX + 22, y + 27, bodyWidth - 22, 10, 7, COLORS.muted, false, "right");
+  const pace = paceStatus(item);
+  drawText(ctx, pace.text, bodyX, y + 37, bodyWidth, 9, 6.5, pace.color, true);
 }
 function ring(ctx, cx, cy, radius, pct, color, endColor) {
   ctx.setStrokeColor(new Color("6b80aa", 0.20)); ctx.setLineWidth(6.5);
@@ -265,11 +279,13 @@ function ringCard(ctx, rect, item) {
   logo(ctx, item.provider, x + 10, y + 8, 16);
   drawText(ctx, item.provider.name, x + 32, y + 8, width - 43, 15, 10, COLORS.text, true);
   statusDot(ctx, item, x + width - 10, y + 13);
-  const radius = Math.min(28, (height - 52) / 2);
-  const cx = x + width / 2, cy = y + 32 + radius;
+  const radius = Math.min(24, (height - 64) / 2);
+  const cx = x + width / 2, cy = y + 29 + radius;
   ring(ctx, cx, cy, radius, item.pct, item.color, item.endColor);
   drawText(ctx, finite(item.pct) ? `${Math.round(item.pct)}%` : "--", cx - radius, cy - 12, radius * 2, 24, 20, COLORS.text, true, "center");
   drawText(ctx, item.previous ? "前回値" : item.primary?.label === "7d" ? "週間" : item.primary ? "5時間" : "未取得", cx - radius, cy + 10, radius * 2, 10, 6.5, COLORS.muted, false, "center");
+  const pace = paceStatus(item);
+  drawText(ctx, pace.text, x + 5, y + height - 31, width - 10, 12, 8, pace.color, true, "center");
   drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "使用量なし", x + 5, y + height - 17, width - 10, 12, 9, COLORS.muted, false, "center");
 }
 function wideCard(ctx, rect, item, now) {
@@ -278,7 +294,7 @@ function wideCard(ctx, rect, item, now) {
   const tall = height > 100;
   const iconSize = tall ? 35 : 25;
   const bodyX = x + iconSize + 24, bodyWidth = width - iconSize - 38;
-  const blockHeight = tall ? item.windows.length > 1 ? 108 : 84 : 80;
+  const blockHeight = tall ? item.windows.length > 1 ? 126 : 102 : 80;
   const top = y + Math.max(10, (height - blockHeight) / 2);
   logo(ctx, item.provider, x + 11, y + (height - iconSize) / 2, iconSize);
   drawText(ctx, item.provider.name, bodyX, top, bodyWidth, 18, tall ? 14 : 11, COLORS.text, true);
@@ -288,13 +304,14 @@ function wideCard(ctx, rect, item, now) {
   drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "使用量なし", bodyX + 72, rowY + 5, bodyWidth - 72, 23, tall ? 17 : 10, item.color, true, "right");
   const barY = rowY + (tall ? 36 : 25);
   track(ctx, bodyX, barY, bodyWidth, tall ? 7 : 4, item);
-  drawText(ctx, item.primary?.label === "7d" ? "週間" : item.primary ? "5時間" : "未取得", bodyX, barY + 10, 42, 13, 8, COLORS.muted);
+  const pace = paceStatus(item);
+  drawText(ctx, pace.text, bodyX, barY + 10, bodyWidth, 13, 9, pace.color, true);
   const reset = item.primary?.raw.resets_at;
   drawText(ctx, item.previous ? "前回取得した値" : finite(reset) ? `${remaining(reset, now)}後にリセット` : "リセット時刻なし",
-    bodyX + 42, barY + 10, bodyWidth - 42, 13, 8, COLORS.muted, false, "right");
+    bodyX, barY + 24, bodyWidth, 13, 8, COLORS.muted, false, "right");
   if (tall && item.windows.length > 1) {
     const other = item.windows.find(value => value !== item.primary);
-    drawText(ctx, `${other.label}  ${Math.round(other.raw.pct)}%`, bodyX, y + height - 23, bodyWidth, 13, 8, COLORS.muted);
+    drawText(ctx, `${other.label} ${Math.round(other.raw.pct)}% · ${paceStatus(item, other).text}`, bodyX, y + height - 23, bodyWidth, 13, 8, COLORS.muted);
   }
 }
 function drawScene(result, family, parameter, now) {

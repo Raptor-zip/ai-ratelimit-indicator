@@ -112,3 +112,21 @@ test('smallest screen and unknown-data states keep text rectangles within the im
     }
   }
 });
+
+test('all sizes explain over, under and neutral pace; stale or unknown data cannot advise', () => {
+  for (const family of ['small', 'medium', 'large']) {
+    const api = runtime();
+    const labels = (pct, extra = {}, raw = {}) => api.drawScene({data: {providers: [provider('claude', {
+      seven_day: {pct, resets_at: now + 302400, ...raw}, ...extra})]}, offline: false}, family, '', now)
+      .texts.map(text => text.value);
+    assert.ok(labels(75).includes('週 使いすぎ +25pt'));
+    assert.ok(labels(25).includes('週 少なめ −25pt'));
+    assert.ok(labels(50).includes('週 適正ペース'));
+    assert.ok(labels(50, {}, {resets_at: null}).includes('週 判定不可'));
+    for (const extra of [{ok: false}, {fetched_at: now - 1000}]) {
+      const values = labels(25, extra);
+      assert.ok(values.includes('前回値・判定保留'));
+      assert.equal(values.some(value => /少なめ|使いすぎ|適正ペース/.test(value)), false);
+    }
+  }
+});
