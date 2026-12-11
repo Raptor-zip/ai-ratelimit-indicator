@@ -19,7 +19,8 @@ current time when pacing the allowance evenly until reset, so you can compare ac
 ideal usage directly. The weekly bar is also divided into 7 daily segments.
 For Codex, if an available free reset expires in under seven days and before the
 regular weekly refresh, the GNOME indicator and Scriptable widget use that
-deadline to calculate weekly pace. The GNOME menu shows the time left to use it.
+deadline to calculate weekly pace. The GNOME menu shows the regular weekly reset
+and the free reset deadline separately in Japan Standard Time (JST).
 The indicator only reads reset deadlines.
 
 ## How it works
@@ -169,7 +170,8 @@ AI CLI のレートリミット（5 時間セッション枠 / 週間枠）の�
 週間バーには 1 日ごとの 7 分割線も表示されます。
 Codex の無料リセットの使用期限までが 1 週間未満で、通常の週間リセットより早い場合は、
 GNOME と Scriptable の両方で、その期限に使用率が 100% となるペースで週間枠の超過・余裕を
-計算します。GNOME メニューには無料リセット期限までの残り時間が表示されます。
+計算します。GNOME メニューは通常の週間リセットと無料リセット期限を日本時間（JST）で
+別々に表示し、無料リセット期限をペース目標として明示します。
 拡張機能は期限の取得のみを行います。
 
 ## 仕組み

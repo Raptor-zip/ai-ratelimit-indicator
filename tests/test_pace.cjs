@@ -21,8 +21,8 @@ const context = vm.createContext({
     },
 });
 const source = fs.readFileSync(path.join(__dirname, '../extension/ai-ratelimit@raptor-zip.github.io/extension.js'), 'utf8');
-vm.runInContext(source + '\nglobalThis.api = {idealUsagePct, paceDelta, formatPace, paceClass, ProviderCell, AiIndicator, forecastLine, forecastLabel};', context);
-const {idealUsagePct, paceDelta, formatPace, paceClass, ProviderCell, AiIndicator, forecastLine, forecastLabel} = context.api;
+vm.runInContext(source + '\nglobalThis.api = {idealUsagePct, paceDelta, formatPace, paceClass, ProviderCell, AiIndicator, forecastLine, forecastLabel, formatJstDateTime};', context);
+const {idealUsagePct, paceDelta, formatPace, paceClass, ProviderCell, AiIndicator, forecastLine, forecastLabel, formatJstDateTime} = context.api;
 
 test('equal usage has opposite pace meaning early and late in a window', () => {
     for (const window of [18000, 604800]) {
@@ -106,7 +106,8 @@ test('an earlier Codex reset deadline changes weekly pace in the menu and panel'
     const day = 86400;
     const cell = {
         provider: {name: 'Codex'},
-        box: {}, _nameLabel: {}, _sub: {}, _forecast: {destroy_all_children() {}},
+        box: {}, _nameLabel: {}, _sub: {}, _weeklyReset: {}, _creditDeadline: {},
+        _forecast: {destroy_all_children() {}},
         _fiveRow: {}, _sevenRow: {},
         _setBarRow(row, pct, ideal) { row.ideal = ideal; },
         _updateScopedRows() {},
@@ -123,14 +124,24 @@ test('an earlier Codex reset deadline changes weekly pace in the menu and panel'
     assert.equal(formatPace(earlyGoal.sevenDelta), '+3');
     assert.equal(formatPace(earlyGoal.fiveDelta), '−5');
     assert.equal(formatPace(paceDelta(70, cell._sevenRow.ideal)), '+3');
-    assert.match(cell._sub.text, /無料リセット期限 あと1日0時間/);
+    assert.equal(cell._creditDeadline.visible, true);
+    assert.equal(cell._creditDeadline.text, '無料リセット期限 1/16 17:00 JST（ペース目標）');
+    assert.equal(cell._weeklyReset.text, '週間リセット 1/20 17:00 JST（あと5日0時間）');
 
     for (const expirations of [undefined, [], [now], [now + 6 * day], [now + 7 * day]]) {
         assert.equal(formatPace(render(expirations).sevenDelta), '+41');
-        assert.match(cell._sub.text, /7d あと5日0時間/);
+        assert.equal(cell._creditDeadline.visible, false);
+        assert.match(cell._weeklyReset.text, /週間リセット .*JST（あと5日0時間）/);
     }
 
     data.seven_day.resets_at = now + 8 * day;
     assert.equal(render([now + 7 * day]).sevenDelta, 70);
-    assert.match(cell._sub.text, /7d あと8日0時間/);
+    assert.match(cell._weeklyReset.text, /週間リセット .*JST（あと8日0時間）/);
+});
+
+test('a UTC deadline after 15:00 is on the next day in JST', () => {
+    const deadline = Date.parse('2026-12-12T22:40:10.026Z') / 1000;
+    const line = forecastLine('7d', {forecast: {limit_at: now + 86400}});
+    assert.match(line.text, /1\/16 17:00 JST/);
+    assert.equal(formatJstDateTime(deadline), '12/13 07:40 JST');
 });

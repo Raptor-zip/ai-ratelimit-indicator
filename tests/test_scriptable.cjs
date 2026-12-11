@@ -139,7 +139,10 @@ test('all widget sizes use an earlier Codex free reset deadline for weekly pace'
     const labels = expirations => api.drawScene({data: {providers: [{
       ...codex, reset_credit_expirations: expirations,
     }]}, offline: false}, family, '', now).texts.map(text => text.value);
-    assert.ok(labels([now - 1, now + day, now + 2 * day]).includes('期限 使いすぎ +3pt'));
+    const active = labels([now - 1, now + day, now + 2 * day]);
+    assert.ok(active.includes('無料期限 使いすぎ +3pt'));
+    assert.ok(active.includes(family === 'large'
+      ? '無料期限 1/16 17:00 · 週間リセット 1/20 17:00 JST' : '1/16 17:00 JST'));
     assert.ok(labels([now - 1, now + 6 * day]).includes('週 使いすぎ +41pt'));
   }
 });

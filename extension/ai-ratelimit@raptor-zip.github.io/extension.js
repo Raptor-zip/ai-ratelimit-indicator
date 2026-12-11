@@ -51,6 +51,7 @@ const PACE_CRIT_POINTS = 20;
 
 const FIVE_HOUR_SECONDS = 5 * 60 * 60;
 const SEVEN_DAY_SECONDS = 7 * 24 * 60 * 60;
+const JST_OFFSET_SECONDS = 9 * 60 * 60;
 const MINI_BAR_WIDTH = 110;
 const MINI_BAR_HEIGHT = 7;
 const MINI_BAR_OVERLAY_HEIGHT = 11;
@@ -134,20 +135,24 @@ function formatRemaining(epochSeconds) {
     return `${minutes}分`;
 }
 
-function formatClock(epochSeconds) {
-    if (!epochSeconds)
-        return '--:--';
-    const d = new Date(epochSeconds * 1000);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+function jstDate(epochSeconds) {
+    return new Date((epochSeconds + JST_OFFSET_SECONDS) * 1000);
+}
+
+function formatClock(date) {
+    return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+function formatJstDateTime(epochSeconds) {
+    const date = jstDate(epochSeconds);
+    return `${date.getUTCMonth() + 1}/${date.getUTCDate()} ${formatClock(date)} JST`;
 }
 
 /* 今日なら時刻だけ、別の日なら日付つきで短く */
 function formatWhen(epochSeconds) {
-    const d = new Date(epochSeconds * 1000);
-    const now = new Date(Date.now());
-    const clock = formatClock(epochSeconds);
-    return d.toDateString() === now.toDateString()
-        ? clock : `${d.getMonth() + 1}/${d.getDate()} ${clock}`;
+    const today = Math.floor((Date.now() / 1000 + JST_OFFSET_SECONDS) / 86400);
+    const day = Math.floor((epochSeconds + JST_OFFSET_SECONDS) / 86400);
+    return day === today ? `${formatClock(jstDate(epochSeconds))} JST` : formatJstDateTime(epochSeconds);
 }
 
 /* 枠の区別に必要な末尾の 5h/7d を残して短くする */
@@ -168,7 +173,7 @@ function forecastLine(label, usage) {
         if (resetsAt <= nowSeconds)
             return null;
         if (limitAt >= resetsAt)
-            return { text: `${label} リセットまで持つ見込み`, reaches: false };
+            return { text: `${label} 通常リセットまで持つ見込み`, reaches: false };
     }
     if (limitAt - nowSeconds < 60)
         return { text: `${label} まもなく上限`, reaches: true };
@@ -317,6 +322,11 @@ class ProviderCell {
         this._sub.clutter_text.line_wrap = false;
         this.box.add_child(this._sub);
 
+        this._weeklyReset = new St.Label({ style_class: 'ai-cell-sub', visible: false });
+        this._creditDeadline = new St.Label({ style_class: 'ai-cell-goal', visible: false });
+        this.box.add_child(this._weeklyReset);
+        this.box.add_child(this._creditDeadline);
+
         this._forecast = new St.BoxLayout({ vertical: true, visible: false });
         this.box.add_child(this._forecast);
     }
@@ -407,6 +417,16 @@ class ProviderCell {
         this._setBarRow(this._sevenRow, seven.pct, sevenIdeal);
         this._updateScopedRows(data.scoped);
 
+        this._weeklyReset.visible = data.ok !== false && Number.isFinite(seven.resets_at);
+        this._creditDeadline.visible = this._weeklyReset.visible && creditGoal !== null;
+        if (this._weeklyReset.visible) {
+            const countdown = formatRemaining(seven.resets_at);
+            const remaining = countdown === 'まもなく' ? '更新待ち' : `あと${countdown}`;
+            this._weeklyReset.text = `週間リセット ${formatJstDateTime(seven.resets_at)}（${remaining}）`;
+        }
+        if (this._creditDeadline.visible)
+            this._creditDeadline.text = `無料リセット期限 ${formatJstDateTime(creditGoal)}（ペース目標）`;
+
         if (data.ok === false) {
             this._sub.text = truncate(
                 `⚠ ${data.error_message || data.error || '取得に失敗しました'}`,
@@ -415,19 +435,15 @@ class ProviderCell {
             this._sub.style_class = 'ai-cell-sub ai-cell-error';
         } else {
             const fiveLeft = formatRemaining(five.resets_at);
-            const sevenLeft = formatRemaining(creditGoal ?? seven.resets_at);
             const parts = [];
             if (fiveLeft)
                 parts.push(`5h あと${fiveLeft}`);
-            if (sevenLeft)
-                parts.push(creditGoal === null
-                    ? `7d あと${sevenLeft}`
-                    : `無料リセット期限 あと${sevenLeft}`);
             if (stale)
                 parts.push('更新停止?');
             this._sub.text = parts.join(' · ');
             this._sub.style_class = 'ai-cell-sub';
         }
+        this._sub.visible = !!this._sub.text;
 
         // 取得が止まっている間は、古い速度に基づく予測を出さない。
         const lines = data.ok === false || stale ? [] : [
@@ -634,7 +650,7 @@ class AiIndicator extends PanelMenu.Button {
         this._label.visible = !visibleCells.length;
         this._label.style_class = 'ai-usage-panel-label ai-usage-stale';
         this._statusLabel.text = visibleCells.length
-            ? `＋超過 / −余裕（pt） · 5h/7d · 更新 ${formatClock(latestFetch)}`
+            ? `＋超過 / −余裕（pt） · 5h/7d · 更新 ${latestFetch ? formatWhen(latestFetch) : '--:--'}`
             : 'ログイン済みのツールのデータがありません';
     }
 

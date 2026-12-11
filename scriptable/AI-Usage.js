@@ -70,7 +70,7 @@ function paceLabel(delta) {
 function paceStatus(item, window = item.primary) {
   if (item.previous) return {text: "前回値・判定保留", color: COLORS.muted};
   const delta = window?.delta;
-  const label = window?.creditGoal ? "期限" : window?.label === "7d" ? "週" : window ? "5h" : "";
+  const label = window?.creditGoal ? "無料期限" : window?.label === "7d" ? "週" : window ? "5h" : "";
   return {text: `${label} ${paceLabel(delta)}`.trim(), color: paceColor(delta)};
 }
 function remaining(reset, now) {
@@ -158,13 +158,18 @@ function summary(provider, now, offline) {
     color: provider.id === "codex" ? "a99bff" : provider.id === "agy" ? "76bcff" : "50e2cd",
     endColor: provider.id === "codex" ? "805cfa" : "529cba"};
 }
+const JST_OFFSET_SECONDS = 9 * 60 * 60;
+function jstDateTime(epochSeconds, reference) {
+  const date = new Date((epochSeconds + JST_OFFSET_SECONDS) * 1000);
+  const clock = `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+  const jstDay = t => Math.floor((t + JST_OFFSET_SECONDS) / 86400);
+  return jstDay(epochSeconds) === jstDay(reference) ? clock
+    : `${date.getUTCMonth() + 1}/${date.getUTCDate()} ${clock}`;
+}
 function clockLabel(providers, now) {
   const dates = providers.map(p => p.fetched_at).filter(finite);
   if (!dates.length) return "未取得";
-  const updated = new Date(Math.min(...dates) * 1000);
-  const clock = `${String(updated.getHours()).padStart(2, "0")}:${String(updated.getMinutes()).padStart(2, "0")}`;
-  return updated.toDateString() === new Date(now * 1000).toDateString() ? `更新 ${clock}`
-    : `更新 ${updated.getMonth() + 1}/${updated.getDate()} ${clock}`;
+  return `更新 ${jstDateTime(Math.min(...dates), now)} JST`;
 }
 function mix(first, second, fraction) {
   const channels = [0, 2, 4].map(i => Math.round(parseInt(first.slice(i, i + 2), 16) * (1 - fraction)
@@ -262,7 +267,10 @@ function smallCard(ctx, rect, item) {
   statusDot(ctx, item, bodyX - 5, y + 12);
   track(ctx, bodyX, y + 22, bodyWidth, 3.5, item);
   drawText(ctx, item.previous ? "前回値" : item.primary ? item.primary.label === "7d" ? "週" : "5h" : "未取得", bodyX, y + 28, 23, 9, 6.5, COLORS.muted);
-  drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "取得できません", bodyX + 22, y + 27, bodyWidth - 22, 10, 7, COLORS.muted, false, "right");
+  const creditGoal = !item.previous && item.primary?.creditGoal;
+  const detail = creditGoal ? `${jstDateTime(creditGoal)} JST`
+    : finite(item.remaining) ? `残り ${item.remaining}%` : "取得できません";
+  drawText(ctx, detail, bodyX + 16, y + 27, bodyWidth - 16, 10, 7, COLORS.muted, false, "right");
   const pace = paceStatus(item);
   drawText(ctx, pace.text, bodyX, y + 37, bodyWidth, 9, 6.5, pace.color, true);
 }
@@ -298,7 +306,10 @@ function ringCard(ctx, rect, item) {
   drawText(ctx, item.previous ? "前回値" : item.primary?.label === "7d" ? "週間" : item.primary ? "5時間" : "未取得", cx - radius, cy + 10, radius * 2, 10, 6.5, COLORS.muted, false, "center");
   const pace = paceStatus(item);
   drawText(ctx, pace.text, x + 5, y + height - 31, width - 10, 12, 8, pace.color, true, "center");
-  drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "使用量なし", x + 5, y + height - 17, width - 10, 12, 9, COLORS.muted, false, "center");
+  const creditGoal = !item.previous && item.primary?.creditGoal;
+  const detail = creditGoal ? `${jstDateTime(creditGoal)} JST`
+    : finite(item.remaining) ? `残り ${item.remaining}%` : "使用量なし";
+  drawText(ctx, detail, x + 5, y + height - 17, width - 10, 12, 9, COLORS.muted, false, "center");
 }
 function wideCard(ctx, rect, item, now) {
   const {x, y, width, height} = rect;
@@ -322,10 +333,10 @@ function wideCard(ctx, rect, item, now) {
   const creditGoal = item.primary?.creditGoal;
   let resetText = "リセット時刻なし";
   if (item.previous) resetText = "前回取得した値";
-  else if (creditGoal) resetText = `無料リセット期限まで${remaining(creditGoal, now)}`;
+  else if (creditGoal) resetText = `無料期限 ${jstDateTime(creditGoal)} · 週間リセット ${jstDateTime(reset)} JST`;
   else if (finite(reset)) resetText = `${remaining(reset, now)}後にリセット`;
   drawText(ctx, resetText,
-    bodyX, barY + 24, bodyWidth, 13, 8, COLORS.muted, false, "right");
+    bodyX, tall ? barY + 24 : y + height - 11, bodyWidth, 10, 8, COLORS.muted, false, "right");
   if (tall && item.windows.length > 1) {
     const other = item.windows.find(value => value !== item.primary);
     drawText(ctx, `${other.label} ${Math.round(other.raw.pct)}% · ${paceStatus(item, other).text}`, bodyX, y + height - 23, bodyWidth, 13, 8, COLORS.muted);

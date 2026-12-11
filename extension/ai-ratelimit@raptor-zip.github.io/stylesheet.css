@@ -144,6 +144,11 @@
     color: #ff7b63;
 }
 
+.ai-cell-goal {
+    font-size: 0.75em;
+    color: rgba(255, 255, 255, 0.85);
+}
+
 .ai-cell-forecast {
     font-size: 0.75em;
     color: rgba(255, 255, 255, 0.55);
