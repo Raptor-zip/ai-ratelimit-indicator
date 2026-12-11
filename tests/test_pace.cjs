@@ -101,3 +101,36 @@ test('scoped bar rows are inserted above the sub line and forecast', () => {
     ProviderCell.prototype._makeBarRow.call(sandbox, '', 0);
     assert.deepEqual(calls, ['sub']);
 });
+
+test('an earlier Codex reset deadline changes weekly pace in the menu and panel', () => {
+    const day = 86400;
+    const cell = {
+        provider: {name: 'Codex'},
+        box: {}, _nameLabel: {}, _sub: {}, _forecast: {destroy_all_children() {}},
+        _fiveRow: {}, _sevenRow: {},
+        _setBarRow(row, pct, ideal) { row.ideal = ideal; },
+        _updateScopedRows() {},
+    };
+    const data = {
+        fetched_at: now,
+        five_hour: {pct: 45, resets_at: now + 9000},
+        seven_day: {pct: 70, resets_at: now + 5 * day},
+    };
+    const render = expirations => ProviderCell.prototype.render.call(cell, {
+        ...data, reset_credit_expirations: expirations,
+    });
+    const earlyGoal = render([now - 1, now + day, now + 2 * day]);
+    assert.equal(formatPace(earlyGoal.sevenDelta), '+3');
+    assert.equal(formatPace(earlyGoal.fiveDelta), '−5');
+    assert.equal(formatPace(paceDelta(70, cell._sevenRow.ideal)), '+3');
+    assert.match(cell._sub.text, /無料リセット期限 あと1日0時間/);
+
+    for (const expirations of [undefined, [], [now], [now + 6 * day], [now + 7 * day]]) {
+        assert.equal(formatPace(render(expirations).sevenDelta), '+41');
+        assert.match(cell._sub.text, /7d あと5日0時間/);
+    }
+
+    data.seven_day.resets_at = now + 8 * day;
+    assert.equal(render([now + 7 * day]).sevenDelta, 70);
+    assert.match(cell._sub.text, /7d あと8日0時間/);
+});

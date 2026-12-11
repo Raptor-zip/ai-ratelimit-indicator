@@ -191,6 +191,17 @@ function idealUsagePct(resetsAt, windowSeconds) {
     return Math.max(0, Math.min(100, (1 - remaining / windowSeconds) * 100));
 }
 
+function weeklyResetCreditGoal(resetsAt, expirations) {
+    if (!Number.isFinite(resetsAt) || !Array.isArray(expirations))
+        return null;
+
+    const now = Date.now() / 1000;
+    const start = resetsAt - SEVEN_DAY_SECONDS;
+    return expirations.find(expiry => Number.isFinite(expiry) &&
+        expiry > now && expiry > start &&
+        expiry < resetsAt && expiry < now + SEVEN_DAY_SECONDS) ?? null;
+}
+
 function scopedWindowSeconds(item) {
     if (typeof item.window_seconds === 'number' && isFinite(item.window_seconds))
         return item.window_seconds;
@@ -381,21 +392,19 @@ class ProviderCell {
         // キャッシュ側のラベル（複数アカウントの Kimi など）があればそれを使う
         this._nameLabel.text = data.label || this.provider.name;
 
-        const five = (data.five_hour || {}).pct;
-        const seven = (data.seven_day || {}).pct;
+        const five = data.five_hour || {};
+        const seven = data.seven_day || {};
         const stale = !data.fetched_at ||
             (Date.now() / 1000 - data.fetched_at) > STALE_SECONDS;
 
-        this._setBarRow(
-            this._fiveRow,
-            five,
-            idealUsagePct((data.five_hour || {}).resets_at, FIVE_HOUR_SECONDS)
-        );
-        this._setBarRow(
-            this._sevenRow,
-            seven,
-            idealUsagePct((data.seven_day || {}).resets_at, SEVEN_DAY_SECONDS)
-        );
+        const creditGoal = weeklyResetCreditGoal(seven.resets_at, data.reset_credit_expirations);
+        const fiveIdeal = idealUsagePct(five.resets_at, FIVE_HOUR_SECONDS);
+        // 週間枠の開始時刻を保ち、期限までの期間で 0% から 100% に進める。
+        const sevenIdeal = creditGoal === null
+            ? idealUsagePct(seven.resets_at, SEVEN_DAY_SECONDS)
+            : idealUsagePct(creditGoal, SEVEN_DAY_SECONDS - (seven.resets_at - creditGoal));
+        this._setBarRow(this._fiveRow, five.pct, fiveIdeal);
+        this._setBarRow(this._sevenRow, seven.pct, sevenIdeal);
         this._updateScopedRows(data.scoped);
 
         if (data.ok === false) {
@@ -405,13 +414,15 @@ class ProviderCell {
             );
             this._sub.style_class = 'ai-cell-sub ai-cell-error';
         } else {
-            const fiveLeft = formatRemaining((data.five_hour || {}).resets_at);
-            const sevenLeft = formatRemaining((data.seven_day || {}).resets_at);
+            const fiveLeft = formatRemaining(five.resets_at);
+            const sevenLeft = formatRemaining(creditGoal ?? seven.resets_at);
             const parts = [];
             if (fiveLeft)
                 parts.push(`5h あと${fiveLeft}`);
             if (sevenLeft)
-                parts.push(`7d あと${sevenLeft}`);
+                parts.push(creditGoal === null
+                    ? `7d あと${sevenLeft}`
+                    : `無料リセット期限 あと${sevenLeft}`);
             if (stale)
                 parts.push('更新停止?');
             this._sub.text = parts.join(' · ');
@@ -434,10 +445,8 @@ class ProviderCell {
         this._forecast.visible = lines.length > 0;
 
         return {
-            fiveDelta: paceDelta(five, idealUsagePct(
-                (data.five_hour || {}).resets_at, FIVE_HOUR_SECONDS)),
-            sevenDelta: paceDelta(seven, idealUsagePct(
-                (data.seven_day || {}).resets_at, SEVEN_DAY_SECONDS)),
+            fiveDelta: paceDelta(five.pct, fiveIdeal),
+            sevenDelta: paceDelta(seven.pct, sevenIdeal),
             stale,
             failed: data.ok === false,
             hasData: !!data.fetched_at,

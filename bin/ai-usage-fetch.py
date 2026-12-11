@@ -41,6 +41,7 @@ CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
 CODEX_CRED_PATH = Path.home() / ".codex" / "auth.json"
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
+CODEX_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 
 KIMI_CRED_PATH = Path.home() / ".kimi-code" / "credentials" / "kimi-code.json"
 KIMI_USAGE_URL = os.environ.get("KIMI_CODE_BASE_URL", "https://api.kimi.com/coding/v1").rstrip("/") + "/usages"
@@ -275,12 +276,40 @@ def fetch_codex() -> dict:
     if exp is not None and exp < time.time():
         raise FetchError("token_expired", "アクセストークンの期限が切れています（codex を一度起動すると更新されます）")
 
-    raw = http_request(CODEX_USAGE_URL, headers={
+    headers = {
         "Authorization": f"Bearer {token}",
         "ChatGPT-Account-Id": account_id,
-    })
+    }
+    raw = http_request(CODEX_USAGE_URL, headers=headers)
+    result = parse_codex_usage(raw)
 
-    return parse_codex_usage(raw)
+    summary = raw.get("rate_limit_reset_credits") or {}
+    if result["seven_day"]["resets_at"] is not None and summary.get("available_count") != 0:
+        try:
+            credits = http_request(CODEX_RESET_CREDITS_URL, headers=headers)
+        except FetchError as e:
+            print(f"codex: 無料リセット期限を取得できません: {e.kind}", file=sys.stderr)
+        else:
+            result["reset_credit_expirations"] = codex_reset_credit_expirations(credits)
+    return result
+
+
+def codex_reset_credit_expirations(raw: dict) -> list[float]:
+    """利用可能な Codex 本体枠のリセットについて、有効期限だけを返す。"""
+    credits = raw.get("credits") if isinstance(raw, dict) else None
+    if not isinstance(credits, list):
+        return []
+    now = time.time()
+    expirations = []
+    for credit in credits:
+        if not isinstance(credit, dict) or credit.get("status") != "available":
+            continue
+        if credit.get("reset_type") != "codex_rate_limits" or credit.get("is_supported_by_plan") is False:
+            continue
+        expires_at = to_epoch(credit.get("expires_at"))
+        if expires_at is not None and expires_at > now:
+            expirations.append(expires_at)
+    return sorted(expirations)
 
 
 def parse_codex_usage(raw: dict) -> dict:

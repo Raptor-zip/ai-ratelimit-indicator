@@ -130,3 +130,16 @@ test('all sizes explain over, under and neutral pace; stale or unknown data cann
     }
   }
 });
+
+test('all widget sizes use an earlier Codex free reset deadline for weekly pace', () => {
+  const api = runtime();
+  const day = 86400;
+  const codex = provider('codex', {seven_day: {pct: 70, resets_at: now + 5 * day}});
+  for (const family of ['small', 'medium', 'large']) {
+    const labels = expirations => api.drawScene({data: {providers: [{
+      ...codex, reset_credit_expirations: expirations,
+    }]}, offline: false}, family, '', now).texts.map(text => text.value);
+    assert.ok(labels([now - 1, now + day, now + 2 * day]).includes('期限 使いすぎ +3pt'));
+    assert.ok(labels([now - 1, now + 6 * day]).includes('週 使いすぎ +41pt'));
+  }
+});

@@ -3,6 +3,7 @@ import base64
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).parents[1] / "bin" / "ai-usage-fetch.py"
@@ -70,6 +71,38 @@ class CodexUsageTest(unittest.TestCase):
             [item["label"] for item in result["scoped"]],
             ["GPT-5.3-Codex-Spark 5h", "GPT-5.3-Codex-Spark 7d"],
         )
+
+    def test_only_available_supported_reset_deadlines_are_kept_in_order(self):
+        available = {"status": "available", "reset_type": "codex_rate_limits"}
+        with patch.object(MODULE.time, "time", return_value=1767225600):
+            result = MODULE.codex_reset_credit_expirations({"credits": [
+                {**available, "expires_at": "2026-01-03T00:00:00Z"},
+                {**available, "expires_at": "2026-01-02T00:00:00+00:00"},
+                {**available, "expires_at": "2026-01-01T00:00:00Z"},
+                {**available, "expires_at": None},
+                {**available, "expires_at": "bad timestamp"},
+                {**available, "expires_at": "2026-01-02T00:00:00Z", "status": "redeemed"},
+                {**available, "expires_at": "2026-01-02T00:00:00Z", "is_supported_by_plan": False},
+            ]})
+        self.assertEqual(result, [1767312000, 1767398400])
+
+    def test_reset_lookup_failure_preserves_successful_usage(self):
+        auth = {"tokens": {"access_token": "test-token", "account_id": "test-account"}}
+        usage = {
+            "rate_limit": {"primary_window": {
+                "used_percent": 42, "limit_window_seconds": 604800, "reset_at": 123,
+            }},
+            "rate_limit_reset_credits": {"available_count": 1, "applicable_available_count": 0},
+        }
+        with patch.object(MODULE, "CODEX_CRED_PATH") as credentials, patch.object(
+            MODULE, "http_request", side_effect=[usage, MODULE.FetchError("network", "offline")]
+        ) as request, patch("sys.stderr"):
+            credentials.open.return_value.__enter__.return_value.read.return_value = json.dumps(auth)
+            result = MODULE.fetch_codex()
+
+        self.assertEqual(result["seven_day"], {"pct": 42.0, "resets_at": 123.0})
+        self.assertNotIn("reset_credit_expirations", result)
+        self.assertEqual(request.call_args.args, (MODULE.CODEX_RESET_CREDITS_URL,))
 
 
 class JwtPayloadTest(unittest.TestCase):

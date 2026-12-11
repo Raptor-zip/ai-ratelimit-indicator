@@ -40,9 +40,17 @@ function currentWindow(window, now) {
   if (finite(window.resets_at) && window.resets_at <= now) return {pct: null, resets_at: window.resets_at};
   return window;
 }
-function deltaFor(window, seconds, now) {
+function weeklyResetCreditGoal(resetsAt, expirations, seconds, now) {
+  if (!finite(resetsAt) || !Array.isArray(expirations)) return null;
+  const start = resetsAt - seconds;
+  return expirations.find(expiry => finite(expiry) && expiry > now && expiry > start &&
+    expiry < resetsAt && expiry < now + seconds) ?? null;
+}
+function deltaFor(window, seconds, now, creditGoal = null) {
   if (!finite(window.pct) || !finite(window.resets_at) || window.resets_at <= now) return null;
-  const ideal = Math.max(0, Math.min(100, (1 - (window.resets_at - now) / seconds) * 100));
+  const goal = creditGoal ?? window.resets_at;
+  const duration = goal - (window.resets_at - seconds);
+  const ideal = Math.max(0, Math.min(100, (1 - (goal - now) / duration) * 100));
   return window.pct - ideal;
 }
 function paceText(delta) {
@@ -62,7 +70,7 @@ function paceLabel(delta) {
 function paceStatus(item, window = item.primary) {
   if (item.previous) return {text: "前回値・判定保留", color: COLORS.muted};
   const delta = window?.delta;
-  const label = window ? window.label === "7d" ? "週" : "5h" : "";
+  const label = window?.creditGoal ? "期限" : window?.label === "7d" ? "週" : window ? "5h" : "";
   return {text: `${label} ${paceLabel(delta)}`.trim(), color: paceColor(delta)};
 }
 function remaining(reset, now) {
@@ -136,8 +144,12 @@ function widgetSize(family) {
     family === "large" || family === "extraLarge" ? wide + 16 : small);
 }
 function summary(provider, now, offline) {
-  const windows = availableWindows(provider, now).map(item => ({...item,
-    delta: deltaFor(item.raw, item.seconds, now)}));
+  const windows = availableWindows(provider, now).map(item => {
+    const creditGoal = item.label === "7d"
+      ? weeklyResetCreditGoal(item.raw.resets_at, provider.reset_credit_expirations, item.seconds, now)
+      : null;
+    return {...item, creditGoal, delta: deltaFor(item.raw, item.seconds, now, creditGoal)};
+  });
   const primary = windows.find(item => item.label === "7d") || windows[0];
   const pct = primary ? primary.raw.pct : null;
   return {provider, primary, windows, pct,
@@ -307,7 +319,12 @@ function wideCard(ctx, rect, item, now) {
   const pace = paceStatus(item);
   drawText(ctx, pace.text, bodyX, barY + 10, bodyWidth, 13, 9, pace.color, true);
   const reset = item.primary?.raw.resets_at;
-  drawText(ctx, item.previous ? "前回取得した値" : finite(reset) ? `${remaining(reset, now)}後にリセット` : "リセット時刻なし",
+  const creditGoal = item.primary?.creditGoal;
+  let resetText = "リセット時刻なし";
+  if (item.previous) resetText = "前回取得した値";
+  else if (creditGoal) resetText = `無料リセット期限まで${remaining(creditGoal, now)}`;
+  else if (finite(reset)) resetText = `${remaining(reset, now)}後にリセット`;
+  drawText(ctx, resetText,
     bodyX, barY + 24, bodyWidth, 13, 8, COLORS.muted, false, "right");
   if (tall && item.windows.length > 1) {
     const other = item.windows.find(value => value !== item.primary);

@@ -56,7 +56,7 @@ def snapshot(cache_dir=CACHE_DIR):
         error = data.get("error")
         if not isinstance(error, str) or error not in ERRORS:
             error = None if data.get("ok") is True else "error"
-        providers.append({
+        provider = {
             "id": provider_id, "name": name, "short": short,
             "ok": data.get("ok") is True,
             "error": error,
@@ -64,7 +64,13 @@ def snapshot(cache_dir=CACHE_DIR):
             "fetched_at": number(data.get("fetched_at")),
             "five_hour": window(data.get("five_hour")),
             "seven_day": window(data.get("seven_day")), "scoped": scoped,
-        })
+        }
+        expirations = data.get("reset_credit_expirations")
+        if provider_id == "codex" and isinstance(expirations, list):
+            provider["reset_credit_expirations"] = [
+                value for value in expirations if number(value) is not None
+            ]
+        providers.append(provider)
     return {"schema_version": 1, "generated_at": time.time(),
             "stale_seconds": STALE_SECONDS, "providers": providers}
 

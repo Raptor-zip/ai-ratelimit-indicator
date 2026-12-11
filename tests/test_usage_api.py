@@ -89,6 +89,13 @@ class UsageApiTest(unittest.TestCase):
         self.assertEqual([p["id"] for p in data["providers"]], ["agy"])
         self.assertIsNone(data["providers"][0]["five_hour"]["pct"])
 
+    def test_only_numeric_codex_reset_deadlines_are_exported(self):
+        self.write("codex", {"ok": True, "reset_credit_expirations": [123, True, "SECRET", {"id": "SECRET"}]})
+        status, _, body = self.get()
+        self.assertEqual(status, 200)
+        self.assertNotIn("SECRET", body)
+        self.assertEqual(json.loads(body)["providers"][0]["reset_credit_expirations"], [123])
+
     def test_only_known_routes_are_served_and_script_is_personalized(self):
         for path in ("/claude.json", "/../.codex/auth.json", "/AI-Usage.js/../secret"):
             self.assertEqual(self.get(path)[0], 404)

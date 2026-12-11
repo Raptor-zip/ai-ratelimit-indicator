@@ -17,6 +17,10 @@ a successful fetch. Click it for a menu with a section per tool: usage bars, tim
 per-model/per-group scopes. A white marker on each bar shows the ideal usage at the
 current time when pacing the allowance evenly until reset, so you can compare actual and
 ideal usage directly. The weekly bar is also divided into 7 daily segments.
+For Codex, if an available free reset expires in under seven days and before the
+regular weekly refresh, the GNOME indicator and Scriptable widget use that
+deadline to calculate weekly pace. The GNOME menu shows the time left to use it.
+The indicator only reads reset deadlines.
 
 ## How it works
 
@@ -163,6 +167,10 @@ AI CLI のレートリミット（5 時間セッション枠 / 週間枠）の�
 リセットまでの残り時間を確認できます。各バーの白線は、リセットまで均等に枠を使う場合の
 現在時点での理想使用率です。実際の使用率と理想位置をバー上で直接比較できます。
 週間バーには 1 日ごとの 7 分割線も表示されます。
+Codex の無料リセットの使用期限までが 1 週間未満で、通常の週間リセットより早い場合は、
+GNOME と Scriptable の両方で、その期限に使用率が 100% となるペースで週間枠の超過・余裕を
+計算します。GNOME メニューには無料リセット期限までの残り時間が表示されます。
+拡張機能は期限の取得のみを行います。
 
 ## 仕組み
 
