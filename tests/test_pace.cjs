@@ -21,16 +21,16 @@ const context = vm.createContext({
     },
 });
 const source = fs.readFileSync(path.join(__dirname, '../extension/ai-ratelimit@raptor-zip.github.io/extension.js'), 'utf8');
-vm.runInContext(source + '\nglobalThis.api = {idealUsagePct, paceDelta, formatPace, paceClass, ProviderCell, AiIndicator, forecastLine, forecastLabel, formatJstDateTime};', context);
-const {idealUsagePct, paceDelta, formatPace, paceClass, ProviderCell, AiIndicator, forecastLine, forecastLabel, formatJstDateTime} = context.api;
+vm.runInContext(source + '\nglobalThis.api = {idealUsagePct, paceDelta, formatPace, paceClass, formatPct, currentPct, formatStatus, statusClass, ProviderCell, AiIndicator, forecastLine, forecastLabel, formatJstDateTime};', context);
+const {idealUsagePct, paceDelta, formatPace, paceClass, formatPct, currentPct, formatStatus, statusClass, ProviderCell, AiIndicator, forecastLine, forecastLabel, formatJstDateTime} = context.api;
 
 test('equal usage has opposite pace meaning early and late in a window', () => {
     for (const window of [18000, 604800]) {
         const early = paceDelta(50, idealUsagePct(now + window * 0.75, window));
         const late = paceDelta(50, idealUsagePct(now + window * 0.25, window));
-        assert.equal(formatPace(early), '+25');
+        assert.equal(formatPace(early), '+25.0');
         assert.equal(paceClass(early), 'ai-usage-crit');
-        assert.equal(formatPace(late), '−25');
+        assert.equal(formatPace(late), '−25.0');
         assert.equal(paceClass(late), 'ai-usage-ahead');
     }
 });
@@ -43,7 +43,7 @@ test('unknown and expired resets never imply spare capacity', () => {
         assert.equal(paceClass(delta), '');
     }
     assert.equal(paceDelta(null, 50), null);
-    assert.equal(formatPace(-0.1), '0');
+    assert.equal(formatPace(-0.01), '0.0');
     assert.equal(paceClass(-0.1), '');
     assert.equal(paceClass(1), 'ai-usage-warn');
 });
@@ -61,9 +61,9 @@ test('providers are colored independently and hidden providers leave no panel en
         _reflowGrid(cells) { this.visibleCount = cells.length; },
     };
     AiIndicator.prototype._render.call(indicator);
-    assert.equal(labels.get('claude').text, 'Cl --/+25');
+    assert.equal(labels.get('claude').text, 'Cl --/+25.0');
     assert.match(labels.get('claude').style_class, /ai-usage-crit/);
-    assert.equal(labels.get('codex').text, 'Cx --/−25');
+    assert.equal(labels.get('codex').text, 'Cx --/−25.0');
     assert.match(labels.get('codex').style_class, /ai-usage-ahead/);
     assert.equal(labels.get('kimi').visible, false);
     assert.equal(indicator.visibleCount, 2);
@@ -109,7 +109,7 @@ test('an earlier Codex reset deadline changes weekly pace in the menu and panel'
         box: {}, _nameLabel: {}, _sub: {}, _weeklyReset: {}, _creditDeadline: {},
         _forecast: {destroy_all_children() {}},
         _fiveRow: {}, _sevenRow: {},
-        _setBarRow(row, pct, ideal) { row.ideal = ideal; },
+        _setBarRow(row, usage, ideal) { row.ideal = ideal; },
         _updateScopedRows() {},
     };
     const data = {
@@ -121,15 +121,15 @@ test('an earlier Codex reset deadline changes weekly pace in the menu and panel'
         ...data, reset_credit_expirations: expirations,
     });
     const earlyGoal = render([now - 1, now + day, now + 2 * day]);
-    assert.equal(formatPace(earlyGoal.sevenDelta), '+3');
-    assert.equal(formatPace(earlyGoal.fiveDelta), '−5');
-    assert.equal(formatPace(paceDelta(70, cell._sevenRow.ideal)), '+3');
+    assert.equal(formatPace(earlyGoal.sevenDelta), '+3.3');
+    assert.equal(formatPace(earlyGoal.fiveDelta), '−5.0');
+    assert.equal(formatPace(paceDelta(70, cell._sevenRow.ideal)), '+3.3');
     assert.equal(cell._creditDeadline.visible, true);
     assert.equal(cell._creditDeadline.text, '無料リセット期限 1/16 17:00 JST（ペース目標）');
     assert.equal(cell._weeklyReset.text, '週間リセット 1/20 17:00 JST（あと5日0時間）');
 
     for (const expirations of [undefined, [], [now], [now + 6 * day], [now + 7 * day]]) {
-        assert.equal(formatPace(render(expirations).sevenDelta), '+41');
+        assert.equal(formatPace(render(expirations).sevenDelta), '+41.4');
         assert.equal(cell._creditDeadline.visible, false);
         assert.match(cell._weeklyReset.text, /週間リセット .*JST（あと5日0時間）/);
     }
@@ -144,4 +144,30 @@ test('a UTC deadline after 15:00 is on the next day in JST', () => {
     const line = forecastLine('7d', {forecast: {limit_at: now + 86400}});
     assert.match(line.text, /1\/16 17:00 JST/);
     assert.equal(formatJstDateTime(deadline), '12/13 07:40 JST');
+});
+
+test('used-up and nearly used-up windows replace the pace deviation', () => {
+    assert.equal(formatPct(17.0853), '17.1%');
+    assert.equal(formatStatus(100, 33), 'full');
+    assert.equal(formatStatus(104, null), 'full');
+    assert.equal(statusClass(100, -1), 'ai-usage-crit');
+    assert.equal(formatStatus(96, 33), '残り4.0%');
+    assert.equal(formatStatus(99.99, 33), '残り0.1%');
+    assert.equal(statusClass(96, 33), 'ai-usage-crit');
+    assert.equal(statusClass(96, -2), 'ai-usage-warn');
+    assert.equal(formatStatus(95, 33.04), '+33.0');
+    assert.equal(formatStatus(null, null), '--');
+    // 前の枠を使い切った値は、リセット後の状態として扱わない。
+    assert.equal(currentPct({pct: 100, resets_at: now - 1}), null);
+    assert.equal(currentPct({pct: 100, resets_at: null}), 100);
+    assert.equal(forecastLine('5h', {pct: 100, forecast: {limit_at: now + 60}}), null);
+
+    const label = {};
+    AiIndicator.prototype._render.call({
+        _cells: [{provider: {id: 'claude', short: 'Cl'}, render: () => ({
+            fivePct: 100, sevenPct: 96, fiveDelta: 33, sevenDelta: -2, fetchedAt: now})}],
+        _panelLabels: new Map([['claude', label]]), _label: {}, _statusLabel: {}, _reflowGrid() {},
+    });
+    assert.equal(label.text, 'Cl full/残り4.0%');
+    assert.match(label.style_class, /ai-usage-crit/);
 });

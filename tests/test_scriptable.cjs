@@ -85,7 +85,7 @@ test('small card design includes both brand icons, percentages and actual remain
   const image = runtime().drawScene({data: {providers: [provider('claude', {seven_day: {pct: 3}}),
     provider('codex', {seven_day: {pct: 27}})]}, offline: false}, 'small', '', now);
   const labels = image.texts.map(text => text.value);
-  for (const label of ['claude', 'codex', '3%', '27%', '残り 97%', '残り 73%']) assert.ok(labels.includes(label));
+  for (const label of ['claude', 'codex', '3.0%', '27.0%', '残り 97.0%', '残り 73.0%']) assert.ok(labels.includes(label));
   assert.equal(image.icons.length, 2);
 });
 test('hidden providers do not age the update time and cached values are marked as previous', () => {
@@ -119,9 +119,12 @@ test('all sizes explain over, under and neutral pace; stale or unknown data cann
     const labels = (pct, extra = {}, raw = {}) => api.drawScene({data: {providers: [provider('claude', {
       seven_day: {pct, resets_at: now + 302400, ...raw}, ...extra})]}, offline: false}, family, '', now)
       .texts.map(text => text.value);
-    assert.ok(labels(75).includes('週 使いすぎ +25pt'));
-    assert.ok(labels(25).includes('週 少なめ −25pt'));
+    assert.ok(labels(75).includes('週 使いすぎ +25.0pt'));
+    assert.ok(labels(25).includes('週 少なめ −25.0pt'));
     assert.ok(labels(50).includes('週 適正ペース'));
+    assert.ok(labels(96).includes('週 残り 4.0%'));
+    assert.ok(labels(100).includes('週 使用不可'));
+    assert.equal(labels(100).some(value => value.startsWith('週 使いすぎ')), false);
     assert.ok(labels(50, {}, {resets_at: null}).includes('週 判定不可'));
     for (const extra of [{ok: false}, {fetched_at: now - 1000}]) {
       const values = labels(25, extra);
@@ -140,9 +143,9 @@ test('all widget sizes use an earlier Codex free reset deadline for weekly pace'
       ...codex, reset_credit_expirations: expirations,
     }]}, offline: false}, family, '', now).texts.map(text => text.value);
     const active = labels([now - 1, now + day, now + 2 * day]);
-    assert.ok(active.includes('無料期限 使いすぎ +3pt'));
+    assert.ok(active.includes('無料期限 使いすぎ +3.3pt'));
     assert.ok(active.includes(family === 'large'
       ? '無料期限 1/16 17:00 · 週間リセット 1/20 17:00 JST' : '1/16 17:00 JST'));
-    assert.ok(labels([now - 1, now + 6 * day]).includes('週 使いすぎ +41pt'));
+    assert.ok(labels([now - 1, now + 6 * day]).includes('週 使いすぎ +41.4pt'));
   }
 });

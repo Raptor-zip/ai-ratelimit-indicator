@@ -48,6 +48,8 @@ const STALE_SECONDS = 15 * 60;
 
 const PACE_WARN_POINTS = 1;
 const PACE_CRIT_POINTS = 20;
+// 残量がこの割合（%）を切ったら、理想との差ではなく残量を表示する
+const LOW_REMAINING_PCT = 5;
 
 const FIVE_HOUR_SECONDS = 5 * 60 * 60;
 const SEVEN_DAY_SECONDS = 7 * 24 * 60 * 60;
@@ -80,7 +82,7 @@ function readCache(providerId) {
 function formatPct(pct) {
     if (typeof pct !== 'number' || !isFinite(pct))
         return '--%';
-    return `${Math.round(pct)}%`;
+    return `${pct.toFixed(1)}%`;
 }
 
 /* 使用率 − 理想使用率。正は超過、負は余裕（パーセントポイント）。 */
@@ -94,10 +96,37 @@ function paceDelta(pct, idealPct) {
 function formatPace(delta) {
     if (typeof delta !== 'number' || !isFinite(delta))
         return '--';
-    const rounded = Math.round(delta);
-    if (rounded === 0)
-        return '0';
-    return rounded > 0 ? `+${rounded}` : `−${Math.abs(rounded)}`;
+    const text = Math.abs(delta).toFixed(1);
+    if (text === '0.0')
+        return text;
+    return delta > 0 ? `+${text}` : `−${text}`;
+}
+
+/* 現在の枠の使用率。リセット時刻を過ぎた値は前の枠のものなので null */
+function currentPct(usage) {
+    const { pct, resets_at: resetsAt } = usage || {};
+    if (typeof pct !== 'number' || !isFinite(pct) ||
+        (typeof resetsAt === 'number' && resetsAt <= Date.now() / 1000))
+        return null;
+    return pct;
+}
+
+/* 使い切りは full、残りわずかなら残量、それ以外は理想との差 */
+function formatStatus(pct, delta) {
+    if (typeof pct === 'number' && pct >= 100)
+        return 'full';
+    if (typeof pct === 'number' && 100 - pct < LOW_REMAINING_PCT)
+        return `残り${Math.max(0.1, 100 - pct).toFixed(1)}%`;
+    return formatPace(delta);
+}
+
+function statusClass(pct, delta) {
+    if (typeof pct === 'number' && pct >= 100)
+        return 'ai-usage-crit';
+    const pace = paceClass(delta);
+    if (typeof pct === 'number' && 100 - pct < LOW_REMAINING_PCT)
+        return pace === 'ai-usage-crit' ? pace : 'ai-usage-warn';
+    return pace;
 }
 
 function paceClass(delta) {
@@ -164,6 +193,9 @@ function forecastLabel(label, maxChars) {
 
 /* 直近の増加ペースが続いた場合の見込み。予測がない枠は null */
 function forecastLine(label, usage) {
+    // 使い切った枠は full と表示するので、上限到達の予測は出さない。
+    if (usage && usage.pct >= 100)
+        return null;
     const limitAt = usage && usage.forecast && usage.forecast.limit_at;
     if (typeof limitAt !== 'number' || !isFinite(limitAt))
         return null;
@@ -270,14 +302,14 @@ class MiniBar {
         return this._actor;
     }
 
-    setPct(pct, idealPct) {
+    setPct(pct, idealPct, colorClass) {
         const ratio = typeof pct === 'number' && isFinite(pct)
             ? Math.max(0, Math.min(100, pct)) : 0;
         this._fill.set_width(this._scaled(Math.max(
             ratio * MINI_BAR_WIDTH / 100,
             ratio > 0 ? 2 : 0
         )));
-        this._fill.style_class = `ai-mini-bar-fill ${paceClass(paceDelta(pct, idealPct))}`.trim();
+        this._fill.style_class = `ai-mini-bar-fill ${colorClass}`.trim();
 
         if (typeof idealPct === 'number' && isFinite(idealPct)) {
             const idealRatio = Math.max(0, Math.min(100, idealPct));
@@ -360,13 +392,15 @@ class ProviderCell {
         return { box, lab, bar, pct, pace };
     }
 
-    _setBarRow(row, pct, idealPct = null) {
-        row.pct.text = formatPct(pct);
-        row.pct.style_class = `ai-bar-pct ${paceClass(paceDelta(pct, idealPct))}`.trim();
-        const delta = paceDelta(pct, idealPct);
-        row.pace.text = formatPace(delta);
-        row.pace.style_class = `ai-bar-pace ${paceClass(delta)}`.trim();
-        row.bar.setPct(pct, idealPct);
+    _setBarRow(row, usage, idealPct = null) {
+        const current = currentPct(usage);
+        const delta = paceDelta(usage.pct, idealPct);
+        const colorClass = statusClass(current, delta);
+        row.pct.text = formatPct(usage.pct);
+        row.pct.style_class = `ai-bar-pct ${colorClass}`.trim();
+        row.pace.text = formatStatus(current, delta);
+        row.pace.style_class = `ai-bar-pace ${colorClass}`.trim();
+        row.bar.setPct(usage.pct, idealPct, colorClass);
     }
 
     _updateScopedRows(scoped) {
@@ -384,7 +418,7 @@ class ProviderCell {
             row.lab.text = truncate(item.label, 16);
             this._setBarRow(
                 row,
-                item.pct,
+                item,
                 idealUsagePct(item.resets_at, scopedWindowSeconds(item))
             );
         });
@@ -413,8 +447,8 @@ class ProviderCell {
         const sevenIdeal = creditGoal === null
             ? idealUsagePct(seven.resets_at, SEVEN_DAY_SECONDS)
             : idealUsagePct(creditGoal, SEVEN_DAY_SECONDS - (seven.resets_at - creditGoal));
-        this._setBarRow(this._fiveRow, five.pct, fiveIdeal);
-        this._setBarRow(this._sevenRow, seven.pct, sevenIdeal);
+        this._setBarRow(this._fiveRow, five, fiveIdeal);
+        this._setBarRow(this._sevenRow, seven, sevenIdeal);
         this._updateScopedRows(data.scoped);
 
         this._weeklyReset.visible = data.ok !== false && Number.isFinite(seven.resets_at);
@@ -461,6 +495,8 @@ class ProviderCell {
         this._forecast.visible = lines.length > 0;
 
         return {
+            fivePct: currentPct(five),
+            sevenPct: currentPct(seven),
             fiveDelta: paceDelta(five.pct, fiveIdeal),
             sevenDelta: paceDelta(seven.pct, sevenIdeal),
             stale,
@@ -630,16 +666,20 @@ class AiIndicator extends PanelMenu.Button {
             visibleCells.push(cell);
             latestFetch = Math.max(latestFetch, state.fetchedAt);
 
-            const { fiveDelta, sevenDelta } = state;
+            const { fivePct, sevenPct, fiveDelta, sevenDelta } = state;
             const short = state.short || cell.provider.short;
             label.text = state.failed && !state.hasData
                 ? `${short} ⚠`
-                : `${short} ${formatPace(fiveDelta)}/${formatPace(sevenDelta)}`;
+                : `${short} ${formatStatus(fivePct, fiveDelta)}/${formatStatus(sevenPct, sevenDelta)}`;
 
             // 各ツールを個別に色付け。欠測値は余裕として扱わない。
+            const windowClasses = [statusClass(fivePct, fiveDelta), statusClass(sevenPct, sevenDelta)];
             const deltas = [fiveDelta, sevenDelta].filter(d => typeof d === 'number' && isFinite(d));
             const classes = ['ai-usage-panel-label'];
-            if (deltas.length)
+            const alert = ['ai-usage-crit', 'ai-usage-warn'].find(c => windowClasses.includes(c));
+            if (alert)
+                classes.push(alert);
+            else if (deltas.length)
                 classes.push(paceClass(Math.max(...deltas)));
             if (state.stale || state.failed)
                 classes.push('ai-usage-stale');

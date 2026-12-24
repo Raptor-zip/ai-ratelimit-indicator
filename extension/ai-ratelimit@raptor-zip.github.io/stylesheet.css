@@ -31,7 +31,7 @@
 .ai-provider-cell {
     spacing: 1px;
     padding: 2px 8px;
-    width: 280px;
+    width: 304px;
 }
 
 .ai-provider-name {
@@ -52,7 +52,7 @@
 .ai-bar-pct {
     font-size: 0.85em;
     font-feature-settings: "tnum";
-    width: 36px;
+    width: 44px;
     text-align: right;
 }
 
@@ -68,7 +68,7 @@
 .ai-bar-pace {
     font-size: 0.85em;
     font-feature-settings: "tnum";
-    width: 42px;
+    width: 58px;
     text-align: right;
 }
 

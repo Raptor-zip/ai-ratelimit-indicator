@@ -53,10 +53,13 @@ function deltaFor(window, seconds, now, creditGoal = null) {
   const ideal = Math.max(0, Math.min(100, (1 - (goal - now) / duration) * 100));
   return window.pct - ideal;
 }
+// Below this share left, show what remains instead of the pace deviation.
+const LOW_REMAINING_PCT = 5;
+function pctText(pct) { return `${pct.toFixed(1)}%`; }
 function paceText(delta) {
   if (!finite(delta)) return "--";
-  const n = Math.round(delta);
-  return n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "0";
+  const text = Math.abs(delta).toFixed(1);
+  return text === "0.0" ? text : `${delta > 0 ? "+" : "−"}${text}`;
 }
 function paceColor(delta) {
   if (!finite(delta)) return COLORS.muted;
@@ -71,6 +74,12 @@ function paceStatus(item, window = item.primary) {
   if (item.previous) return {text: "前回値・判定保留", color: COLORS.muted};
   const delta = window?.delta;
   const label = window?.creditGoal ? "無料期限" : window?.label === "7d" ? "週" : window ? "5h" : "";
+  const pct = window?.raw.pct;
+  if (finite(pct) && pct >= 100) return {text: `${label} 使用不可`, color: COLORS.red};
+  if (finite(pct) && 100 - pct < LOW_REMAINING_PCT) {
+    return {text: `${label} 残り ${pctText(Math.max(0.1, 100 - pct))}`,
+      color: paceColor(delta) === COLORS.red ? COLORS.red : COLORS.yellow};
+  }
   return {text: `${label} ${paceLabel(delta)}`.trim(), color: paceColor(delta)};
 }
 function remaining(reset, now) {
@@ -153,7 +162,7 @@ function summary(provider, now, offline) {
   const primary = windows.find(item => item.label === "7d") || windows[0];
   const pct = primary ? primary.raw.pct : null;
   return {provider, primary, windows, pct,
-    remaining: finite(pct) ? Math.max(0, Math.round(100 - pct)) : null,
+    remaining: finite(pct) ? Math.max(0, 100 - pct) : null,
     previous: offline || !provider.ok || !finite(provider.fetched_at) || now - provider.fetched_at > STALE_SECONDS,
     color: provider.id === "codex" ? "a99bff" : provider.id === "agy" ? "76bcff" : "50e2cd",
     endColor: provider.id === "codex" ? "805cfa" : "529cba"};
@@ -262,17 +271,17 @@ function smallCard(ctx, rect, item) {
   const iconSize = 22, bodyX = x + 36, bodyWidth = width - 44;
   logo(ctx, item.provider, x + 8, y + (height - iconSize) / 2, iconSize);
   drawText(ctx, item.provider.name === "Antigravity" ? "AGY" : item.provider.name, bodyX, y + 5,
-    bodyWidth - 29, 14, 9.5, COLORS.text, true);
-  drawText(ctx, finite(item.pct) ? `${Math.round(item.pct)}%` : "--%", bodyX + bodyWidth - 30, y + 4, 30, 16, 11, COLORS.text, true, "right");
+    bodyWidth - 41, 14, 9.5, COLORS.text, true);
+  drawText(ctx, finite(item.pct) ? pctText(item.pct) : "--%", bodyX + bodyWidth - 42, y + 4, 42, 16, 11, COLORS.text, true, "right");
   statusDot(ctx, item, bodyX - 5, y + 12);
   track(ctx, bodyX, y + 22, bodyWidth, 3.5, item);
   drawText(ctx, item.previous ? "前回値" : item.primary ? item.primary.label === "7d" ? "週" : "5h" : "未取得", bodyX, y + 28, 23, 9, 6.5, COLORS.muted);
   const creditGoal = !item.previous && item.primary?.creditGoal;
   const detail = creditGoal ? `${jstDateTime(creditGoal)} JST`
-    : finite(item.remaining) ? `残り ${item.remaining}%` : "取得できません";
+    : finite(item.remaining) ? `残り ${pctText(item.remaining)}` : "取得できません";
   drawText(ctx, detail, bodyX + 16, y + 27, bodyWidth - 16, 10, 7, COLORS.muted, false, "right");
   const pace = paceStatus(item);
-  drawText(ctx, pace.text, bodyX, y + 37, bodyWidth, 9, 6.5, pace.color, true);
+  drawText(ctx, pace.text, bodyX, y + 37, bodyWidth, 9, item.primary?.creditGoal ? 6 : 6.5, pace.color, true);
 }
 function ring(ctx, cx, cy, radius, pct, color, endColor) {
   ctx.setStrokeColor(new Color("6b80aa", 0.20)); ctx.setLineWidth(6.5);
@@ -302,13 +311,13 @@ function ringCard(ctx, rect, item) {
   const radius = Math.min(24, (height - 64) / 2);
   const cx = x + width / 2, cy = y + 29 + radius;
   ring(ctx, cx, cy, radius, item.pct, item.color, item.endColor);
-  drawText(ctx, finite(item.pct) ? `${Math.round(item.pct)}%` : "--", cx - radius, cy - 12, radius * 2, 24, 20, COLORS.text, true, "center");
-  drawText(ctx, item.previous ? "前回値" : item.primary?.label === "7d" ? "週間" : item.primary ? "5時間" : "未取得", cx - radius, cy + 10, radius * 2, 10, 6.5, COLORS.muted, false, "center");
+  drawText(ctx, finite(item.pct) ? pctText(item.pct) : "--", cx - radius, cy - 8 * radius / 24, radius * 2, 16, (item.pct >= 99.95 ? 11 : 13) * radius / 24, COLORS.text, true, "center");
+  drawText(ctx, item.previous ? "前回値" : item.primary?.label === "7d" ? "週間" : item.primary ? "5時間" : "未取得", cx - radius, cy + 8 * radius / 24, radius * 2, 10, 6.5 * radius / 24, COLORS.muted, false, "center");
   const pace = paceStatus(item);
   drawText(ctx, pace.text, x + 5, y + height - 31, width - 10, 12, 8, pace.color, true, "center");
   const creditGoal = !item.previous && item.primary?.creditGoal;
   const detail = creditGoal ? `${jstDateTime(creditGoal)} JST`
-    : finite(item.remaining) ? `残り ${item.remaining}%` : "使用量なし";
+    : finite(item.remaining) ? `残り ${pctText(item.remaining)}` : "使用量なし";
   drawText(ctx, detail, x + 5, y + height - 17, width - 10, 12, 9, COLORS.muted, false, "center");
 }
 function wideCard(ctx, rect, item, now) {
@@ -323,8 +332,8 @@ function wideCard(ctx, rect, item, now) {
   drawText(ctx, item.provider.name, bodyX, top, bodyWidth, 18, tall ? 14 : 11, COLORS.text, true);
   statusDot(ctx, item, bodyX - 6, top + 6);
   const rowY = top + (tall ? 25 : 19);
-  drawText(ctx, finite(item.pct) ? `${Math.round(item.pct)}%` : "--%", bodyX, rowY, 70, 32, tall ? 26 : 17, COLORS.text, true);
-  drawText(ctx, finite(item.remaining) ? `残り ${item.remaining}%` : "使用量なし", bodyX + 72, rowY + 5, bodyWidth - 72, 23, tall ? 17 : 10, item.color, true, "right");
+  drawText(ctx, finite(item.pct) ? pctText(item.pct) : "--%", bodyX, rowY, tall ? 100 : 70, 32, tall ? 26 : 17, COLORS.text, true);
+  drawText(ctx, finite(item.remaining) ? `残り ${pctText(item.remaining)}` : "使用量なし", bodyX + (tall ? 102 : 72), rowY + 5, bodyWidth - (tall ? 102 : 72), 23, tall ? 17 : 10, item.color, true, "right");
   const barY = rowY + (tall ? 36 : 25);
   track(ctx, bodyX, barY, bodyWidth, tall ? 7 : 4, item);
   const pace = paceStatus(item);
@@ -339,7 +348,7 @@ function wideCard(ctx, rect, item, now) {
     bodyX, tall ? barY + 24 : y + height - 11, bodyWidth, 10, 8, COLORS.muted, false, "right");
   if (tall && item.windows.length > 1) {
     const other = item.windows.find(value => value !== item.primary);
-    drawText(ctx, `${other.label} ${Math.round(other.raw.pct)}% · ${paceStatus(item, other).text}`, bodyX, y + height - 23, bodyWidth, 13, 8, COLORS.muted);
+    drawText(ctx, `${other.label} ${pctText(other.raw.pct)} · ${paceStatus(item, other).text}`, bodyX, y + height - 23, bodyWidth, 13, 8, COLORS.muted);
   }
 }
 function drawScene(result, family, parameter, now) {

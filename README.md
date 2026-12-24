@@ -11,7 +11,7 @@ right next to the clock in the GNOME top bar. Supported tools:
 ![The indicator in the top bar, with its menu open](docs/screenshot.png)
 
 All tools share a single panel item: a compact per-tool summary like
-`Cl −24/+49  Cx --/−23` (5h / weekly deviation from ideal pace; tools with no cache yet are
+`Cl −24.3/+49.1  Cx --/full` (5h / weekly deviation from ideal pace, or `full` / the remaining share near the limit; tools with no cache yet are
 omitted, as are tools without credentials). They appear automatically after login and
 a successful fetch. Click it for a menu with a section per tool: usage bars, time until reset, and
 per-model/per-group scopes. A white marker on each bar shows the ideal usage at the
@@ -93,10 +93,11 @@ Uninstall with `./install.sh uninstall`.
 
 ## What you get
 
-- **Panel** (single item): `Cl −24/+49  Cx --/−23` — per-tool 5h / weekly pace deviation
+- **Panel** (single item): `Cl −24.3/+49.1  Cx --/full` — per-tool 5h / weekly pace deviation
   - Actual usage minus ideal usage, in percentage points: `+` means over pace, `−` means spare capacity
+  - Under 5% left shows the remaining share (`残り4.0%`, at least yellow); a used-up window shows `full` in red
   - Each tool is colored independently: green for spare capacity, yellow from +1 point, bold red from +20 points
-  - Missing usage/reset data or an elapsed reset shows `--`; rounded zero is neutral
+  - Missing usage/reset data or an elapsed reset shows `--`; less than half a point over pace is neutral
   - Dimmed when the cache is more than 15 minutes old — your cue that the timer stopped
     or the network is down
   - Tools with no cache yet are omitted
@@ -161,7 +162,7 @@ AI CLI のレートリミット（5 時間セッション枠 / 週間枠）の�
 
 ![トップバーのインジケーターとメニューを開いた状態](docs/screenshot.png)
 
-パネルは 1 つのアイテムに集約され、`Cl −24/+49  Cx --/−23` のように
+パネルは 1 つのアイテムに集約され、`Cl −24.3/+49.1  Cx --/full` のように
 ツールごとの 5 時間枠 / 週間枠の理想ペースとの差を並べて表示します（未取得のツールは
 省略。認証情報がないツールもパネル・メニューの両方から非表示になり、ログイン後の取得成功で
 自動表示されます）。クリックすると 2×2 グリッドのコンパクトなメニューが開き、ツールごとの使用率バーと
@@ -239,10 +240,11 @@ cd ai-ratelimit-indicator
 
 ## 表示
 
-- **パネル**（1 つのアイテム）: `Cl −24/+49  Cx --/−23` — 5時間枠 / 週間枠の理想との差
+- **パネル**（1 つのアイテム）: `Cl −24.3/+49.1  Cx --/full` — 5時間枠 / 週間枠の理想との差
   - 使用率 − 理想使用率（パーセントポイント）。`＋` は使い過ぎ、`−` は余裕
+  - 残り 5% 未満は `残り4.0%` のように残量を表示（黄色以上）。使い切った枠は赤で `full`
   - ツールごとに、余裕は緑、+1 ポイントから黄色、+20 ポイントから赤太字
-  - 使用率・リセット時刻が不明、またはリセット時刻を過ぎた枠は `--`。丸めて 0 なら中立色
+  - 使用率・リセット時刻が不明、またはリセット時刻を過ぎた枠は `--`。超過が 0.5 ポイント未満なら中立色
   - キャッシュが 15 分以上更新されないと淡色（タイマー停止・ネットワーク断の目印）
   - キャッシュが無いツールは省略
 - **メニュー**（2×2 グリッド、ツールごとのセル）:
