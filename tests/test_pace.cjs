@@ -78,6 +78,19 @@ test('logging out hides retained successful data', () => {
     assert.equal(cell.box.visible, false);
 });
 
+test('providers without current usage are hidden, including HTTP errors', () => {
+    for (const data of [
+        {ok: false, error: 'http_error', error_message: 'HTTP 400'},
+        {ok: true, fetched_at: now},
+        {ok: false, error: 'http_error', fetched_at: now - 3600,
+            five_hour: {pct: 25, resets_at: now - 1}},
+    ]) {
+        const cell = {box: {visible: true}};
+        assert.equal(ProviderCell.prototype.render.call(cell, data), null);
+        assert.equal(cell.box.visible, false);
+    }
+});
+
 test('forecast line distinguishes running out from outlasting the window', () => {
     const line = (limitAt, resetsAt) => forecastLine('5h', {forecast: {limit_at: limitAt}, resets_at: resetsAt});
     assert.equal(forecastLine('5h', {pct: 10}), null);

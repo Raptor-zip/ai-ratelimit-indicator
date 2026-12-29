@@ -428,7 +428,13 @@ class ProviderCell {
     render(data) {
         // ログアウト後やトークン失効後に前回の成功データが残っていても表示しない。
         const hiddenErrors = ['no_credentials', 'token_expired'];
-        const visible = !!data && !(data.ok === false && hiddenErrors.includes(data.error));
+        const five = data?.five_hour || {};
+        const seven = data?.seven_day || {};
+        const fivePct = currentPct(five);
+        const sevenPct = currentPct(seven);
+        const visible = !!data && !(data.ok === false && hiddenErrors.includes(data.error)) &&
+            (fivePct !== null || sevenPct !== null ||
+                (data.scoped || []).some(usage => currentPct(usage) !== null));
         this.box.visible = visible;
         if (!visible)
             return null;
@@ -436,8 +442,6 @@ class ProviderCell {
         // キャッシュ側のラベル（複数アカウントの Kimi など）があればそれを使う
         this._nameLabel.text = data.label || this.provider.name;
 
-        const five = data.five_hour || {};
-        const seven = data.seven_day || {};
         const stale = !data.fetched_at ||
             (Date.now() / 1000 - data.fetched_at) > STALE_SECONDS;
 
@@ -495,13 +499,12 @@ class ProviderCell {
         this._forecast.visible = lines.length > 0;
 
         return {
-            fivePct: currentPct(five),
-            sevenPct: currentPct(seven),
+            fivePct,
+            sevenPct,
             fiveDelta: paceDelta(five.pct, fiveIdeal),
             sevenDelta: paceDelta(seven.pct, sevenIdeal),
             stale,
             failed: data.ok === false,
-            hasData: !!data.fetched_at,
             fetchedAt: data.fetched_at || 0,
             short: data.short || null,
         };
@@ -668,9 +671,7 @@ class AiIndicator extends PanelMenu.Button {
 
             const { fivePct, sevenPct, fiveDelta, sevenDelta } = state;
             const short = state.short || cell.provider.short;
-            label.text = state.failed && !state.hasData
-                ? `${short} ⚠`
-                : `${short} ${formatStatus(fivePct, fiveDelta)}/${formatStatus(sevenPct, sevenDelta)}`;
+            label.text = `${short} ${formatStatus(fivePct, fiveDelta)}/${formatStatus(sevenPct, sevenDelta)}`;
 
             // 各ツールを個別に色付け。欠測値は余裕として扱わない。
             const windowClasses = [statusClass(fivePct, fiveDelta), statusClass(sevenPct, sevenDelta)];
