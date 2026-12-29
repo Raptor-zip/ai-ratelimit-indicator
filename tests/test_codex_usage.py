@@ -116,7 +116,11 @@ class TiboResetTest(unittest.TestCase):
         self.assertEqual(MODULE.parse_tibo_reset(xml, deadline - 60), deadline)
         self.assertIsNone(MODULE.parse_tibo_reset(xml, deadline))
         self.assertIsNone(MODULE.parse_tibo_reset(xml.replace(b"another reset", b"a banked reset"), deadline - 60))
-        self.assertIsNone(MODULE.parse_tibo_reset(xml.replace(b"by 4pm PST", b"later"), deadline - 60))
+        date_only = xml.replace(b" Lands by 4pm PST.", b"")
+        estimated = MODULE.to_epoch("2026-12-28T07:59:59Z")
+        self.assertEqual(MODULE.parse_tibo_reset(date_only, deadline - 60), estimated)
+        self.assertIsNone(MODULE.parse_tibo_reset(date_only, estimated))
+        self.assertIsNone(MODULE.parse_tibo_reset(date_only.replace(b"Tomorrow", b"Soon"), deadline - 60))
 
 
 class JwtPayloadTest(unittest.TestCase):

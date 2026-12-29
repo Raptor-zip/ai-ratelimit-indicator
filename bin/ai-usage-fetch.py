@@ -32,6 +32,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "ai-usage"
@@ -312,7 +313,7 @@ def fetch_tibo_reset() -> float | None:
 
 
 def parse_tibo_reset(xml: bytes, now: float) -> float | None:
-    """本人の予告から、時刻が明記されたリセットだけを採用する。"""
+    """本人の予告を読む。時刻のない tomorrow は太平洋時間の翌日末。"""
     announcements = []
     offsets = {"PST": -8, "PDT": -7, "UTC": 0, "GMT": 0}
     for item in ElementTree.fromstring(xml).findall("./channel/item"):
@@ -328,7 +329,8 @@ def parse_tibo_reset(xml: bytes, now: float) -> float | None:
             r"\b(?:by|at|around)\s+(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap]m)\s*(PST|PDT|UTC|GMT)\b",
             title, re.I,
         )
-        if not match:
+        tomorrow = bool(re.search(r"\btomorrow\b", title, re.I))
+        if not match and not tomorrow:
             continue
         try:
             posted = parsedate_to_datetime(item.findtext("pubDate", ""))
@@ -336,12 +338,16 @@ def parse_tibo_reset(xml: bytes, now: float) -> float | None:
             continue
         if posted.tzinfo is None or posted.timestamp() > now:
             continue
-        hour, minute, meridiem, zone = match.groups()
-        local = posted.astimezone(timezone(timedelta(hours=offsets[zone.upper()])))
-        if re.search(r"\btomorrow\b", title, re.I):
-            local += timedelta(days=1)
-        target = local.replace(hour=int(hour) % 12 + 12 * (meridiem.lower() == "pm"),
-                               minute=int(minute or 0), second=0, microsecond=0)
+        if match:
+            hour, minute, meridiem, zone = match.groups()
+            local = posted.astimezone(timezone(timedelta(hours=offsets[zone.upper()])))
+            if tomorrow:
+                local += timedelta(days=1)
+            target = local.replace(hour=int(hour) % 12 + 12 * (meridiem.lower() == "pm"),
+                                   minute=int(minute or 0), second=0, microsecond=0)
+        else:
+            local = posted.astimezone(ZoneInfo("America/Los_Angeles"))
+            target = (local + timedelta(days=1)).replace(hour=23, minute=59, second=59, microsecond=0)
         if target.timestamp() > posted.timestamp():
             announcements.append((posted.timestamp(), target.timestamp()))
     if announcements:
