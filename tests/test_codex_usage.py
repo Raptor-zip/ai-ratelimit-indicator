@@ -106,6 +106,19 @@ class CodexUsageTest(unittest.TestCase):
 
 
 class TiboResetTest(unittest.TestCase):
+    def test_timeline_includes_tibos_reply(self):
+        post = {"url": "https://x.com/thsottiaux/status/2137714741552595054",
+                "text": "We will reset again tomorrow", "is_reply": True,
+                "at": "2026-12-29T00:58:05Z"}
+        now = MODULE.to_epoch("2026-12-29T02:30:00Z")
+        feed = {"stale": False, "tweets": [post]}
+        self.assertEqual(MODULE.parse_tibo_timeline(feed, now),
+                         MODULE.to_epoch("2026-12-30T07:59:59Z"))
+        self.assertIsNone(MODULE.parse_tibo_timeline({**feed, "stale": True}, now))
+        self.assertIsNone(MODULE.parse_tibo_timeline(
+            {**feed, "tweets": [{**post, "url": "https://x.com/someone/status/123"}]}, now))
+
+
     def test_tomorrow_uses_the_announced_timezone_and_expires(self):
         xml = b"""<rss><channel><item>
           <title>Tomorrow there is another reset. Lands by 4pm PST.</title>

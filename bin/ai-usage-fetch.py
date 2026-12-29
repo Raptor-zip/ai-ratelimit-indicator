@@ -46,6 +46,7 @@ CODEX_CRED_PATH = Path.home() / ".codex" / "auth.json"
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CODEX_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 
+TIBO_TIMELINE_URL = "https://codex-reset.com/api/feed"
 TIBO_RSS_URL = "https://teapawt.org/thsottiaux/rss"
 
 KIMI_CRED_PATH = Path.home() / ".kimi-code" / "credentials" / "kimi-code.json"
@@ -304,6 +305,13 @@ def fetch_codex() -> dict:
 
 
 def fetch_tibo_reset() -> float | None:
+    try:
+        feed = http_request(TIBO_TIMELINE_URL)
+        target = parse_tibo_timeline(feed, time.time())
+        if target is not None:
+            return target
+    except FetchError:
+        pass
     request = urllib.request.Request(TIBO_RSS_URL, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
@@ -312,15 +320,45 @@ def fetch_tibo_reset() -> float | None:
         return None
 
 
+def parse_tibo_timeline(feed: dict, now: float) -> float | None:
+    if not isinstance(feed, dict) or feed.get("stale") is not False:
+        return None
+    tweets = feed.get("tweets")
+    if not isinstance(tweets, list):
+        return None
+    posts = (
+        (tweet["text"], to_epoch(tweet.get("at")))
+        for tweet in tweets
+        if isinstance(tweet, dict) and isinstance(tweet.get("text"), str)
+        and isinstance(tweet.get("url"), str)
+        and re.fullmatch(r"https://x\.com/thsottiaux/status/\d+", tweet["url"])
+    )
+    return tibo_reset_deadline(posts, now)
+
+
 def parse_tibo_reset(xml: bytes, now: float) -> float | None:
-    """本人の予告を読む。時刻のない tomorrow は太平洋時間の翌日末。"""
-    announcements = []
-    offsets = {"PST": -8, "PDT": -7, "UTC": 0, "GMT": 0}
+    posts = []
     for item in ElementTree.fromstring(xml).findall("./channel/item"):
         link = item.findtext("link", "")
         if not re.fullmatch(r"https://teapawt\.org/thsottiaux/status/\d+", link):
             continue
-        title = item.findtext("title", "")
+        try:
+            posted = parsedate_to_datetime(item.findtext("pubDate", ""))
+        except ValueError:
+            continue
+        if posted.tzinfo is not None:
+            posts.append((item.findtext("title", ""), posted.timestamp()))
+    return tibo_reset_deadline(posts, now)
+
+
+def tibo_reset_deadline(posts, now: float) -> float | None:
+    """本人の予告を読む。時刻のない tomorrow は太平洋時間の翌日末。"""
+    announcements = []
+    offsets = {"PST": -8, "PDT": -7, "UTC": 0, "GMT": 0}
+    for title, posted_at in posts:
+        if posted_at is None or not math.isfinite(posted_at) or not now - 3 * 86400 < posted_at <= now:
+            continue
+        posted = datetime.fromtimestamp(posted_at, timezone.utc)
         if not re.search(r"\breset\b", title, re.I):
             continue
         if re.search(r"\b(?:banked|credits?|cancelled|canceled)\b", title, re.I):
@@ -331,12 +369,6 @@ def parse_tibo_reset(xml: bytes, now: float) -> float | None:
         )
         tomorrow = bool(re.search(r"\btomorrow\b", title, re.I))
         if not match and not tomorrow:
-            continue
-        try:
-            posted = parsedate_to_datetime(item.findtext("pubDate", ""))
-        except ValueError:
-            continue
-        if posted.tzinfo is None or posted.timestamp() > now:
             continue
         if match:
             hour, minute, meridiem, zone = match.groups()
