@@ -445,7 +445,10 @@ class ProviderCell {
         const stale = !data.fetched_at ||
             (Date.now() / 1000 - data.fetched_at) > STALE_SECONDS;
 
-        const creditGoal = weeklyResetCreditGoal(seven.resets_at, data.reset_credit_expirations);
+        const creditDeadline = weeklyResetCreditGoal(seven.resets_at, data.reset_credit_expirations);
+        const announced = weeklyResetCreditGoal(seven.resets_at, [data.announced_reset_at]);
+        const usesAnnouncement = announced !== null && (creditDeadline === null || announced < creditDeadline);
+        const creditGoal = usesAnnouncement ? announced : creditDeadline;
         const fiveIdeal = idealUsagePct(five.resets_at, FIVE_HOUR_SECONDS);
         // 週間枠の開始時刻を保ち、期限までの期間で 0% から 100% に進める。
         const sevenIdeal = creditGoal === null
@@ -463,7 +466,7 @@ class ProviderCell {
             this._weeklyReset.text = `週間リセット ${formatJstDateTime(seven.resets_at)}（${remaining}）`;
         }
         if (this._creditDeadline.visible)
-            this._creditDeadline.text = `無料リセット期限 ${formatJstDateTime(creditGoal)}（ペース目標）`;
+            this._creditDeadline.text = `${usesAnnouncement ? "一斉リセット予定" : "無料リセット期限"} ${formatJstDateTime(creditGoal)}（ペース目標）`;
 
         if (data.ok === false) {
             this._sub.text = truncate(

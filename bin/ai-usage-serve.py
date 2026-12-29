@@ -70,6 +70,9 @@ def snapshot(cache_dir=CACHE_DIR):
             provider["reset_credit_expirations"] = [
                 value for value in expirations if number(value) is not None
             ]
+        announced = number(data.get("announced_reset_at"))
+        if provider_id == "codex" and announced is not None:
+            provider["announced_reset_at"] = announced
         providers.append(provider)
     return {"schema_version": 1, "generated_at": time.time(),
             "stale_seconds": STALE_SECONDS, "providers": providers}

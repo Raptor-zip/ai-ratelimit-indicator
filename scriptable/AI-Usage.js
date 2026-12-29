@@ -73,7 +73,7 @@ function paceLabel(delta) {
 function paceStatus(item, window = item.primary) {
   if (item.previous) return {text: "前回値・判定保留", color: COLORS.muted};
   const delta = window?.delta;
-  const label = window?.creditGoal ? "無料期限" : window?.label === "7d" ? "週" : window ? "5h" : "";
+  const label = window?.creditGoal ? (window.usesAnnouncement ? "一斉予定" : "無料期限") : window?.label === "7d" ? "週" : window ? "5h" : "";
   const pct = window?.raw.pct;
   if (finite(pct) && pct >= 100) return {text: `${label} 使用不可`, color: COLORS.red};
   if (finite(pct) && 100 - pct < LOW_REMAINING_PCT) {
@@ -157,7 +157,12 @@ function summary(provider, now, offline) {
     const creditGoal = item.label === "7d"
       ? weeklyResetCreditGoal(item.raw.resets_at, provider.reset_credit_expirations, item.seconds, now)
       : null;
-    return {...item, creditGoal, delta: deltaFor(item.raw, item.seconds, now, creditGoal)};
+    const announced = item.label === "7d"
+      ? weeklyResetCreditGoal(item.raw.resets_at, [provider.announced_reset_at], item.seconds, now)
+      : null;
+    const usesAnnouncement = announced !== null && (creditGoal === null || announced < creditGoal);
+    const goal = usesAnnouncement ? announced : creditGoal;
+    return {...item, creditGoal: goal, usesAnnouncement, delta: deltaFor(item.raw, item.seconds, now, goal)};
   });
   const primary = windows.find(item => item.label === "7d") || windows[0];
   const pct = primary ? primary.raw.pct : null;
@@ -342,7 +347,7 @@ function wideCard(ctx, rect, item, now) {
   const creditGoal = item.primary?.creditGoal;
   let resetText = "リセット時刻なし";
   if (item.previous) resetText = "前回取得した値";
-  else if (creditGoal) resetText = `無料期限 ${jstDateTime(creditGoal)} · 週間リセット ${jstDateTime(reset)} JST`;
+  else if (creditGoal) resetText = `${item.primary.usesAnnouncement ? "一斉予定" : "無料期限"} ${jstDateTime(creditGoal)} · 週間リセット ${jstDateTime(reset)} JST`;
   else if (finite(reset)) resetText = `${remaining(reset, now)}後にリセット`;
   drawText(ctx, resetText,
     bodyX, tall ? barY + 24 : y + height - 11, bodyWidth, 10, 8, COLORS.muted, false, "right");

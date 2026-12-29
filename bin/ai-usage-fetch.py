@@ -29,7 +29,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from xml.etree import ElementTree
 from pathlib import Path
 
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "ai-usage"
@@ -42,6 +44,8 @@ CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CODEX_CRED_PATH = Path.home() / ".codex" / "auth.json"
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CODEX_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+
+TIBO_RSS_URL = "https://teapawt.org/thsottiaux/rss"
 
 KIMI_CRED_PATH = Path.home() / ".kimi-code" / "credentials" / "kimi-code.json"
 KIMI_USAGE_URL = os.environ.get("KIMI_CODE_BASE_URL", "https://api.kimi.com/coding/v1").rstrip("/") + "/usages"
@@ -291,7 +295,60 @@ def fetch_codex() -> dict:
             print(f"codex: 無料リセット期限を取得できません: {e.kind}", file=sys.stderr)
         else:
             result["reset_credit_expirations"] = codex_reset_credit_expirations(credits)
+    if (result["seven_day"]["resets_at"] or 0) > time.time():
+        announced = fetch_tibo_reset()
+        if announced is not None:
+            result["announced_reset_at"] = announced
     return result
+
+
+def fetch_tibo_reset() -> float | None:
+    request = urllib.request.Request(TIBO_RSS_URL, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return parse_tibo_reset(response.read(512 * 1024), time.time())
+    except (OSError, ElementTree.ParseError):
+        return None
+
+
+def parse_tibo_reset(xml: bytes, now: float) -> float | None:
+    """本人の予告から、時刻が明記されたリセットだけを採用する。"""
+    announcements = []
+    offsets = {"PST": -8, "PDT": -7, "UTC": 0, "GMT": 0}
+    for item in ElementTree.fromstring(xml).findall("./channel/item"):
+        link = item.findtext("link", "")
+        if not re.fullmatch(r"https://teapawt\.org/thsottiaux/status/\d+", link):
+            continue
+        title = item.findtext("title", "")
+        if not re.search(r"\breset\b", title, re.I):
+            continue
+        if re.search(r"\b(?:banked|credits?|cancelled|canceled)\b", title, re.I):
+            continue
+        match = re.search(
+            r"\b(?:by|at|around)\s+(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap]m)\s*(PST|PDT|UTC|GMT)\b",
+            title, re.I,
+        )
+        if not match:
+            continue
+        try:
+            posted = parsedate_to_datetime(item.findtext("pubDate", ""))
+        except ValueError:
+            continue
+        if posted.tzinfo is None or posted.timestamp() > now:
+            continue
+        hour, minute, meridiem, zone = match.groups()
+        local = posted.astimezone(timezone(timedelta(hours=offsets[zone.upper()])))
+        if re.search(r"\btomorrow\b", title, re.I):
+            local += timedelta(days=1)
+        target = local.replace(hour=int(hour) % 12 + 12 * (meridiem.lower() == "pm"),
+                               minute=int(minute or 0), second=0, microsecond=0)
+        if target.timestamp() > posted.timestamp():
+            announcements.append((posted.timestamp(), target.timestamp()))
+    if announcements:
+        target = max(announcements)[1]
+        if now < target <= now + 2 * 86400:
+            return target
+    return None
 
 
 def codex_reset_credit_expirations(raw: dict) -> list[float]:

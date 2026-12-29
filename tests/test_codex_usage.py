@@ -105,6 +105,20 @@ class CodexUsageTest(unittest.TestCase):
         self.assertEqual(request.call_args.args, (MODULE.CODEX_RESET_CREDITS_URL,))
 
 
+class TiboResetTest(unittest.TestCase):
+    def test_tomorrow_uses_the_announced_timezone_and_expires(self):
+        xml = b"""<rss><channel><item>
+          <title>Tomorrow there is another reset. Lands by 4pm PST.</title>
+          <link>https://teapawt.org/thsottiaux/status/123</link>
+          <pubDate>Sun, 27 Dec 2026 01:21:52 GMT</pubDate>
+        </item></channel></rss>"""
+        deadline = MODULE.to_epoch("2026-12-28T00:00:00Z")
+        self.assertEqual(MODULE.parse_tibo_reset(xml, deadline - 60), deadline)
+        self.assertIsNone(MODULE.parse_tibo_reset(xml, deadline))
+        self.assertIsNone(MODULE.parse_tibo_reset(xml.replace(b"another reset", b"a banked reset"), deadline - 60))
+        self.assertIsNone(MODULE.parse_tibo_reset(xml.replace(b"by 4pm PST", b"later"), deadline - 60))
+
+
 class JwtPayloadTest(unittest.TestCase):
     def test_reads_user_id_for_kimi_account_deduplication(self):
         payload = base64.urlsafe_b64encode(json.dumps({
